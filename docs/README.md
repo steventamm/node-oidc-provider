@@ -463,6 +463,7 @@ location / {
   - [dPoP](#featuresdpop) - RFC9449 - OAuth 2.0 Demonstration of Proof-of-Possession at the Application Layer (DPoP)
   - [encryption](#featuresencryption) - JWE Encryption
   - [fapi](#featuresfapi) - FAPI Security Profiles
+  - [identityChaining](#featuresidentitychaining) - draft-ietf-oauth-identity-assertion-authz-grant-03 - OAuth Identity Assertion Authorization Grant (ID-JAG)
   - [introspection](#featuresintrospection) - RFC7662 - OAuth 2.0 Token Introspection
   - [jwtIntrospection](#featuresjwtintrospection) - RFC9701 - JWT Response for OAuth Token Introspection
   - [jwtResponseModes](#featuresjwtresponsemodes) - JWT Secured Authorization Response Mode (JARM)
@@ -1414,6 +1415,109 @@ Specifies the FAPI profile version that shall be applied for security policy enf
 _**default value**_:
 ```js
 undefined
+```
+
+</details>
+
+---
+
+### features.identityChaining
+
+[draft-ietf-oauth-identity-assertion-authz-grant-03](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/) - OAuth Identity Assertion Authorization Grant (ID-JAG)  
+Related: [draft-ietf-oauth-identity-chaining-11](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-chaining/) - OAuth Identity and Authorization Chaining Across Domains  
+
+Specifies whether the OAuth Identity Assertion Authorization Grant (ID-JAG) feature shall be enabled. ID-JAG is a concrete, interoperable grant profile that enables cross-application access: a service can obtain a token scoped to another downstream service without end-user involvement, by chaining the user's identity from an upstream Identity Provider (IdP). This is also known as Cross-Application Access (XAA).
+
+When enabled, the authorization server supports two complementary roles:
+
+- **IdP role** — Issues Identity Assertion JWTs (ID-JAGs) via the Token Exchange grant type (`urn:ietf:params:oauth:grant-type:token-exchange`). Clients exchange an access token for an ID-JAG bound to a specific downstream audience. The ID-JAG is a signed JWT (`typ: oauth-id-jag+jwt`) carrying the original subject identity, the requesting client, and the target audience claim.
+- **RAS (Resource Authorization Server) role** — Accepts ID-JAGs via the JWT Bearer grant type (`urn:ietf:params:oauth:grant-type:jwt-bearer`). The RAS validates the assertion signature against the IdP's published JWKS, enforces audience binding, checks replay protection (jti), resolves the subject to a local account, and issues a local access token.
+
+Discovery metadata advertised when enabled:
+- `authorization_grant_profiles_supported: ['urn:ietf:params:oauth:grant-profile:id-jag']` — signals ID-JAG support per the authz-grant draft
+- `identity_chaining_requested_token_types_supported: ['urn:ietf:params:oauth:token-type:id-jag']` — signals supported token types per the identity-chaining draft
+
+
+_**default value**_:
+```js
+{
+  assertionTTL: 30,
+  enabled: false,
+  getTrustedIssuers: [AsyncFunction: getTrustedIssuers], // see expanded details below
+  issueIdentityAssertion: [AsyncFunction: issueIdentityAssertion] // see expanded details below
+}
+```
+
+<details><summary>(Click to expand) features.identityChaining options details</summary><br>
+
+
+#### assertionTTL
+
+Lifetime in seconds for ID-JAGs issued by this provider in its IdP role.  
+
+
+_**default value**_:
+```js
+30
+```
+
+
+#### getTrustedIssuers
+
+An async function used in the RAS role to determine which issuers are trusted to present ID-JAGs. The function shall return an array of issuer URL strings. The issuer of the incoming assertion must appear in this list, otherwise the grant is rejected.
+
+The function receives `(ctx, client)` where `ctx` is the Koa request context and `client` is the authenticated client.  
+
+
+_**default value**_:
+```js
+async function getTrustedIssuers(ctx, client) {
+  return [];
+}
+```
+
+_**example**_: (expanding the default behaviour)
+```js
+{
+  features: {
+    identityChaining: {
+      enabled: true,
+      async getTrustedIssuers(ctx, client) {
+        // Return issuers that this provider trusts to present ID-JAGs
+        return ['https://idp.example.com'];
+      },
+    },
+  },
+}
+```
+
+
+#### issueIdentityAssertion
+
+An async policy hook used in the IdP role. It is invoked after the subject access token has been validated and before the ID-JAG is issued. The hook may inspect `ctx.oidc` (including `ctx.oidc.client`, `ctx.oidc.params`, and the validated `AccessToken` entity) and throw an `AccessDenied` error to prevent issuance.  
+
+
+_**default value**_:
+```js
+async function issueIdentityAssertion(ctx) {}
+```
+
+_**example**_: (expanding the default behaviour)
+```js
+{
+  features: {
+    identityChaining: {
+      enabled: true,
+      async issueIdentityAssertion(ctx) {
+        const { client, params } = ctx.oidc;
+        // Reject clients not permitted to issue assertions to the requested audience
+        if (!isAllowedAudience(client.clientId, params.audience)) {
+          throw new provider.errors.AccessDenied('audience not permitted for this client');
+        }
+      },
+    },
+  },
+}
 ```
 
 </details>
